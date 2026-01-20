@@ -110,9 +110,9 @@ function updateView(tagList) {
     // 1. Liste aktualisieren
     var discoveryResults = document.getElementById("discoveryResults");
     if (discoveryResults) {
-        discoveryResults.innerHTML = ""; // Liste leeren
+        discoveryResults.innerHTML = ""; // angezeigte Liste leeren
 
-        tagList.forEach(function(tag) {
+        tagList.forEach(function(tag) {     //fuer jedes Element im tagList-Array ein HTML-Listenelement hinzufuegen
             var li = document.createElement("li");
             li.innerHTML = tag.name + " (" + tag.latitude + ", " + tag.longitude + ") " + tag.hashtag;
             discoveryResults.appendChild(li);
@@ -120,90 +120,55 @@ function updateView(tagList) {
     }
 
     // 2. Karte aktualisieren
-    var latInput = document.getElementById("latitude");
+    var latInput = document.getElementById("latitude");     //Position auslesen
     var lonInput = document.getElementById("longitude");
     
-    if (window.mapManager && latInput && lonInput) {
+    if (window.mapManager && latInput && lonInput) {        //Wenn Werte gegeben, mit diesen Karte akualisieren
         window.mapManager.updateMarkers(latInput.value, lonInput.value, tagList);
     }
 }
 
-/**
- * AJAX Handler for Tagging Form
- */
-async function handleTagForm(event) {
-    event.preventDefault(); // Standard-Submit wird hier verhindert
 
-    var lat = document.getElementById("latitude").value;
+
+ function readTagForm() {
+    
+    var lat = document.getElementById("latitude").value;       //Werte aus Tag Form auslesen
     var lon = document.getElementById("longitude").value;
     var name = document.getElementById("name").value;
     var hashtag = document.getElementById("hashtag").value;
 
-    if (!lat || !lon || !name) return;
+    if (!lat || !lon || !name) return;     //Abbruch, wenn ein Wert fehlt 
 
-    var geotag = {
+     var geotag = {      //Werte auslesen und in geotag-Objekt einfuegen
         latitude: parseFloat(lat),
         longitude: parseFloat(lon),
         name: name,
         hashtag: hashtag
     };
 
-    try {
-        var response = await fetch("/api/geotags", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify(geotag)
-        });
-
-        if (response.status === 201) { // Created
-            console.log("GeoTag created.");
-            // Liste aktualisieren durch Suche auslösen (ohne Suchbegriff = Umgebungssuche)
-            handleDiscoveryForm(null); 
-        } else {
-            console.log("Error creating GeoTag");
-        }
-    } catch (e) {
-        console.log("Fetch Error: " + e);
-    }
+    return geotag;
+    
 }
+
+
 
 /**
  * AJAX Handler for Discovery Form
  */
-async function handleDiscoveryForm(event) {
-    if (event) event.preventDefault();
+async function handleDiscoveryForm() {
 
-    var lat = document.getElementById("discovery-latitude").value;
+    var lat = document.getElementById("discovery-latitude").value;      //Werte aus Discovery Form auslesen
     var lon = document.getElementById("discovery-longitude").value;
     var searchterm = document.getElementById("searchterm") ? document.getElementById("searchterm").value : "";
 
-    // URL zusammenbauen
-    var url = "/api/geotags?latitude=" + lat + "&longitude=" + lon;
-    if (searchterm) {
-        url += "&searchterm=" + encodeURIComponent(searchterm);
-    }
-
-    // Überprüfung AJAX-Aufruf
-    console.log("Sending AJAX request to:", url);
-
-    try {
-        var response = await fetch(url, {
-            method: "GET",
-            headers: {
-                "Accept": "application/json"
-            }
-        });
-
-        if (response.ok) {
-            var tags = await response.json();
-            console.log("Tags loaded via AJAX:", tags);
-            updateView(tags);
+   var res = await fetch('/api/geotags?latitude='+lat+'&longitude='+lon+'&searchterm='+searchterm,{
+        method: "GET",                  //mit fetch und des ausgelesenen Werten die Geotags abfragen
+        headers: {
+            'Accept':'application/json'
         }
-    } catch (e) {
-        console.log("Fetch Error: " + e);
-    }
+    });
+
+    return await res.json();      //Response in JS-Objekt umwandeln
 }
 
 //trso1014
@@ -215,11 +180,47 @@ document.addEventListener("DOMContentLoaded", () => {
     var tagForm = document.getElementById("tag-form");
     var discoveryForm = document.getElementById("discoveryFilterForm"); 
 
-    if (tagForm) {
-        tagForm.addEventListener("submit", handleTagForm);
+     if(tagForm){
+        tagForm.addEventListener("submit", async (event) => {
+            console.log("In Ajax Post Methode");
+            event.preventDefault();     //standardmaeßiges Absenden des Formulars verhindert
+            
+            var geotag = readTagForm();
+
+            fetch("/api/geotags", { //fetch mit Request-Objekt mit neuem Goetag-> gibt response-Objekt zurueck
+                    method: "POST", 
+                    headers: {
+                         "Content-Type": "application/json"      
+                    },              //MIME-Type für JSON im HTTP-Header Content-Type, damit der Server den Inhalt erkennt.
+                    body: JSON.stringify(geotag)
+            })
+                .then(response => response.json())  // JSON-Response in JS umwandeln
+                .then(result => console.log("GeoTag added:", result))   //Ausgabe zur Kontrolle)
+                .catch(error => console.error("Fehler:", error));  
+            
+                
+            fetch('/api/geotags?latitude='+geotag.latitude+'&longitude='+geotag.longitude, {   //Geotags aus aktueller Umgebung holen                             //mit fetch Elemente aus der Umgebung anfordern
+                    method: 'GET',                      
+                    headers: {"Accept":"application/json"} 
+            })
+                .then(response => response.json())                  // JSON-Response in JS umwandeln
+                .then(nearbyGeoTags => updateView(nearbyGeoTags))   //mit Geotags Ansicht aktualisieren
+                .catch(error => console.error("Fehler:", error));    
+        });
     }
 
-    if (discoveryForm) {
-        discoveryForm.addEventListener("submit", handleDiscoveryForm);
+    if(discoveryForm){
+        discoveryForm.addEventListener("submit", async (event) =>{
+            console.log("In Ajax Discovery Form");
+            event.preventDefault();     //standardmaeßiges Absenden des Formulars verhindert
+            
+            handleDiscoveryForm()      //stattdessen wird Funktion mit fetch API aufgerufen  
+                .then(geotags => {
+                    console.log(geotags);
+                    return geotags;   
+                })
+                .then(geotags => updateView(geotags))
+                .catch(error => console.error("Fehler:", error)); 
+        });
     }
 });
